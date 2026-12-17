@@ -2,6 +2,25 @@
 
 All notable changes to PeakPing are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Trajectory recording: Mulai/Stop records every fused GPS fix (lat/lon, raw and MSL altitude, accuracies, speed, bearing, satellites, pressure) to a CSV per session, also with the screen off
+- Field CSVs also log satellites per constellation (GPS/GLONASS/Galileo/BeiDou/QZSS), dual-frequency L5 satellites, signal strength (C/N0), PDOP/HDOP/VDOP and GGA fix data from the chip's NMEA, the hardware-only GPS fix alongside the fused one, Android's MSL altitude accuracy, provider and device model (new columns appended at the end)
+- `docs/field-data-glossary.md`: meaning, units and reading tips for every trajectory and record column
+- Manual records (ruas, KM, patok, arah, catatan) with the current fix, stored separately from trajectories
+- Data screen to view (every CSV column, scrolling sideways), share, export and delete trajectories and records; share and export as CSV, GPX, GeoJSON or Excel (.xlsx, so columns and decimals open correctly in Excel with an Indonesian locale)
+- Manual record form: the keyboard's Next moves to the next field, Done on the last field closes the keyboard, and prefilled values are selected so typing replaces them
+- `tools/field-analyzer/`: local web app (Vite + React) to analyse and compare trajectory/record CSVs from several devices (map, altitude, signal, heading, time-aligned device comparison, per-patok record comparison; map with trajectory/manual sub-tabs, location/altitude/bearing/combined display modes and comparison of several data sources; file groups from folder / file-name prefix / `traj_<rute>_<device>` name with per-group filter, folder loading, fused vs GPS-only position source, altitude-by-position tab that projects every track onto a reference route (with signed lateral offset profile, Δlateral vs the comparison series and share of ambiguous bins where neither lateral nor altitude separates two roads); group filter pills, collapsible file list, per-chart file checklist on the altitude-vs-time / distance / position charts, relative-time axis; map trajectory comparison also charts altitude and Δaltitude by position along the reference source's route)
+- Travoy-method altitude: fused location provider at high accuracy, raw `Location.altitude` (WGS84 ellipsoid) with its coordinates and EGM96 MSL conversion
+
+### Changed
+- Satellite count (main screen and `sats_used`) counts satellites, not signals, so dual-frequency satellites are no longer counted twice
+- Main screen shows only the Travoy-method altitude (larger text, icons, speed and satellites, fits the screen), with Mulai/Catat/Data actions; Method 1, saved locations, map and image sharing are no longer on the main screen
+- Development: downgraded to AGP 8.13.0 / Gradle 8.14.3 / Gradle Play Publisher 3.13.0 so the project opens in the current Android Studio
+
+---
+
 ## [1.8.2] — 2026-12-08
 
 ### Changed

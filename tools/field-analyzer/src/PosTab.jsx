@@ -1,11 +1,15 @@
 /*
  * Altitude by position: every trajectory is projected onto one reference route, so altitudes of
  * different files / groups (e.g. MBZ vs Japek) line up by place instead of by time.
+ * The signed lateral offset from the reference (+ = left of travel) is profiled the same way: MBZ and Japek
+ * run side by side, and phones agree far better on horizontal position than on altitude.
  * A point lookup (click the map or chart, or type lat, lon) lists the altitude of every file there.
  */
 import { useMemo } from 'react';
 import * as FA from './analysis.js';
 import { picker, Card, Plot, MapView, Swatch, COLORS, fmt, rgba, xyLayout, hline } from './ui.jsx';
+
+const AMB_LAT_M = 5, AMB_ALT_M = 8; // rough GNSS noise between phones (lateral ~2–4 m, altitude ~5–8 m)
 
 export const defaultPosCfg = () => ({ refId: null, maxOff: 50, bin: 50, by: 'group', base: null, radius: 25, at: null });
 
@@ -15,7 +19,7 @@ const parseLatLon = t => {
 };
 
 /** Trace x/y of a bin profile with null where bins are missing, so the line breaks across gaps. */
-function gapped(bins, key) {
+export function gapped(bins, key) {
   const x = [], y = [];
   bins.forEach((b, i) => {
     if (i && b.bin - bins[i - 1].bin > 1) { x.push(null); y.push(null); }
@@ -35,12 +39,12 @@ export function PosTab(ctx) {
 
   // one series per file or per group; points carry s (m along the reference) and alt
   const series = useMemo(() => {
-    const projected = S.map(d => ({ d, pts: d.P.flatMap(p => { const r = p.alt != null && proj(p); return r ? [{ s: r.s, off: r.off, alt: p.alt, lat: p.lat, lon: p.lon }] : []; }) }));
+    const projected = S.map(d => ({ d, pts: d.P.flatMap(p => { const r = p.alt != null && proj(p); return r ? [{ s: r.s, off: r.off, so: r.so, alt: p.alt, lat: p.lat, lon: p.lon }] : []; }) }));
     const groups = [...new Set(S.map(d => d.group))];
     const list = cfg.by === 'group'
       ? groups.map((g, i) => ({ key: 'g:' + g, name: g, color: COLORS[i % COLORS.length], files: projected.filter(x => x.d.group === g) }))
       : projected.map(x => ({ key: 'f:' + x.d.id, name: x.d.label, color: x.d.color, files: [x] }));
-    return list.map(s => { const pts = s.files.flatMap(f => f.pts); return { ...s, pts, bins: FA.binProfile(pts, cfg.bin) }; }).filter(s => s.pts.length);
+    return list.map(s => { const pts = s.files.flatMap(f => f.pts); return { ...s, pts, bins: FA.binProfile(pts, cfg.bin), lat: FA.binProfile(pts, cfg.bin, 'so') }; }).filter(s => s.pts.length);
   }, [sKey, T, proj, cfg.by, cfg.bin]); // eslint-disable-line react-hooks/exhaustive-deps -- S is derived from T + sKey
 
   if (!T.length) return <Card><p className="note">Belum ada file trajectory yang dimuat.</p></Card>;
@@ -66,15 +70,27 @@ export function PosTab(ctx) {
   const vline = atProj ? [{ type: 'line', yref: 'paper', y0: 0, y1: 1, x0: atProj.s / 1000, x1: atProj.s / 1000, line: { color: '#111', width: 1, dash: 'dot' } }] : [];
   const onChartClick = pt => { if (pt?.x != null) pick(pt.customdata?.length >= 2 ? { lat: pt.customdata[0], lon: pt.customdata[1] } : FA.pointAt(line, pt.x * 1000)); };
 
-  const baseBy = new Map(base ? base.bins.map(b => [b.bin, b.med]) : []);
-  const diffTraces = series.filter(s => s !== base).map(s => {
-    const bins = s.bins.filter(b => baseBy.has(b.bin)).map(b => ({ ...b, d: b.med - baseBy.get(b.bin) }));
-    return { ...gapped(bins, 'd'), type: 'scatter', mode: 'lines', name: `${s.name} − ${base.name}`, line: { color: s.color, width: 1.8 },
-      hovertemplate: `km %{x:.3f}<br>Δ %{y:.1f} m<extra>${s.name}</extra>` };
+  const latTraces = series.flatMap(s => {
+    const med = { ...gapped(s.lat, 'med'), type: 'scatter', mode: 'lines', name: s.name, legendgroup: s.key, line: { color: s.color, width: 2 },
+      hovertemplate: `${s.name}<br>km %{x:.3f}<br>lateral %{y:.1f} m<extra></extra>` };
+    if (cfg.by !== 'group') return [med];
+    const hi = { ...gapped(s.lat, 'p75'), type: 'scatter', mode: 'lines', line: { width: 0 }, legendgroup: s.key, showlegend: false, hoverinfo: 'skip' };
+    const lo = { ...gapped(s.lat, 'p25'), type: 'scatter', mode: 'lines', line: { width: 0 }, fill: 'tonexty', fillcolor: rgba(s.color, 0.18), legendgroup: s.key, showlegend: false, hoverinfo: 'skip' };
+    return [hi, lo, med];
   });
-  const diffStats = series.filter(s => s !== base).map(s => {
-    const d = s.bins.filter(b => baseBy.has(b.bin)).map(b => b.med - baseBy.get(b.bin));
-    return { s, n: d.length, med: FA.median(d), p10: FA.quantile(d, 0.1), p90: FA.quantile(d, 0.9) };
+
+  // per-bin Δ of each series against the comparison series, for altitude (bins) and lateral offset (lat)
+  const delta = (s, prop) => { const by = new Map(base[prop].map(b => [b.bin, b.med])); return s[prop].filter(b => by.has(b.bin)).map(b => ({ ...b, d: b.med - by.get(b.bin) })); };
+  const others = base ? series.filter(s => s !== base) : [];
+  const diffTr = (prop, unit) => others.map(s => ({ ...gapped(delta(s, prop), 'd'), type: 'scatter', mode: 'lines', name: `${s.name} − ${base.name}`, line: { color: s.color, width: 1.8 },
+    hovertemplate: `km %{x:.3f}<br>Δ %{y:.1f} ${unit}<extra>${s.name}</extra>` }));
+  const diffTraces = diffTr('bins', 'm'), latDiffTraces = diffTr('lat', 'm');
+  const q = d => ({ n: d.length, med: FA.median(d), p10: FA.quantile(d, 0.1), p90: FA.quantile(d, 0.9) });
+  const diffStats = others.map(s => {
+    const a = delta(s, 'bins'), l = new Map(delta(s, 'lat').map(b => [b.bin, b.d]));
+    // a bin is ambiguous when neither cue separates the two series: lateral < AMB_LAT_M apart and altitude < AMB_ALT_M apart
+    const both = a.filter(b => l.has(b.bin)), amb = both.filter(b => Math.abs(l.get(b.bin)) < AMB_LAT_M && Math.abs(b.d) < AMB_ALT_M);
+    return { s, ...q(a.map(b => b.d)), lat: q([...l.values()]), latAbs: FA.median([...l.values()].map(Math.abs)), amb: both.length ? amb.length / both.length : null, ambKm: amb.map(b => b.s / 1000) };
   });
 
   // --- point lookup ---
@@ -126,6 +142,11 @@ export function PosTab(ctx) {
         layout={xyLayout(`Jarak sepanjang ${ref.label} (km)`, altLabel, { shapes: vline })} />
     </Card>
 
+    <Card title="Posisi lateral sepanjang jalur" note={`Jarak menyamping dari jalur referensi: + = kiri, − = kanan arah perjalanan referensi. ${cfg.by === 'group' ? 'Garis = median per bin, pita = kuartil 25–75 %.' : 'Garis = median per bin.'} Dua ruas yang berdampingan (mis. MBZ di atas / di samping Japek) terpisah di sini walau altitudenya bertumpuk; "Maks jarak dari jalur" membatasi seberapa jauh ruas lain masih terhitung.`}>
+      <Plot height={340} data={latTraces} onClick={onChartClick}
+        layout={xyLayout(`Jarak sepanjang ${ref.label} (km)`, 'Lateral (m, + = kiri)', { shapes: [hline(0), ...vline] })} />
+    </Card>
+
     <div className="grid">
       <Card title="Peta posisi" note="Garis abu-abu tebal = jalur referensi. Klik di peta untuk memilih posisi (titik kuning).">
         <MapView paths={paths} points={points} fitKey={fitKey + '|' + ref.id} height={420} onClick={pick} />
@@ -152,17 +173,22 @@ export function PosTab(ctx) {
       </Card>
     </div>
 
-    {series.length > 1 && <Card title="Selisih altitude per posisi" note="Median tiap bin dikurangi median pembanding di bin yang sama.">
+    {series.length > 1 && <Card title="Selisih altitude & lateral per posisi" note={`Median tiap bin dikurangi median pembanding di bin yang sama. Bin ambigu = lateral < ${AMB_LAT_M} m DAN altitude < ${AMB_ALT_M} m dari pembanding: di situ kedua ruas tidak bisa dibedakan dengan GNSS.`}>
       <div className="controls inline">
         <label>Pembanding <select value={base.key} onChange={e => set({ base: e.target.value })}>
           {series.map(s => <option key={s.key} value={s.key}>{s.name}</option>)}</select></label>
       </div>
       <Plot height={320} data={diffTraces} onClick={onChartClick}
         layout={xyLayout(`Jarak sepanjang ${ref.label} (km)`, `Δ altitude vs ${base.name} (m)`, { shapes: [hline(0), ...vline] })} />
-      <table>
-        <thead><tr><th>Seri</th><th>Bin sama</th><th>Median Δ</th><th>p10</th><th>p90</th></tr></thead>
-        <tbody>{diffStats.map(x => <tr key={x.s.key}><td><Swatch color={x.s.color} />{x.s.name} − {base.name}</td><td>{x.n}</td><td><b>{fmt(x.med)}</b></td><td>{fmt(x.p10)}</td><td>{fmt(x.p90)}</td></tr>)}</tbody>
-      </table>
+      <Plot height={280} data={latDiffTraces} onClick={onChartClick}
+        layout={xyLayout(`Jarak sepanjang ${ref.label} (km)`, `Δ lateral vs ${base.name} (m)`, { shapes: [hline(0), ...vline] })} />
+      <div className="scroll"><table>
+        <thead><tr><th rowSpan="2">Seri</th><th colSpan="4">Δ altitude (m)</th><th colSpan="4">Δ lateral (m)</th><th rowSpan="2">Bin ambigu</th></tr>
+          <tr><th>Bin</th><th>Median</th><th>p10</th><th>p90</th><th>Median</th><th>|Median|</th><th>p10</th><th>p90</th></tr></thead>
+        <tbody>{diffStats.map(x => <tr key={x.s.key}><td><Swatch color={x.s.color} />{x.s.name} − {base.name}</td><td>{x.n}</td><td><b>{fmt(x.med)}</b></td><td>{fmt(x.p10)}</td><td>{fmt(x.p90)}</td>
+          <td><b>{fmt(x.lat.med)}</b></td><td>{fmt(x.latAbs)}</td><td>{fmt(x.lat.p10)}</td><td>{fmt(x.lat.p90)}</td>
+          <td className={x.amb > 0.05 ? 'bad' : undefined} title={x.ambKm.length ? 'km: ' + x.ambKm.map(k => fmt(k, 1)).join(', ') : ''}>{x.amb == null ? '—' : fmt(100 * x.amb, 1) + ' %'}</td></tr>)}</tbody>
+      </table></div>
     </Card>}
   </>;
 }

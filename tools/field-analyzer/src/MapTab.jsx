@@ -4,6 +4,7 @@
  * Trajectories are matched by time, manual records by spot (ruas / KM / patok / arah).
  */
 import * as FA from './analysis.js';
+import { gapped } from './PosTab.jsx';
 import { Card, Plot, MapView, Swatch, COLORS, esc, fmt, fmtTime, viridis, cyclic, timeLayout, xyLayout, hline } from './ui.jsx';
 
 const MODES = { lokasi: 'Lokasi', altitude: 'Altitude', bearing: 'Bearing', kombinasi: 'Kombinasi (titik)' };
@@ -23,7 +24,8 @@ const MODE_NOTE = {
 };
 const POS = { fused: 'Fused', gps: 'GPS murni' };
 const ALT_SHORT = { egm96: 'MSL EGM96', android: 'MSL Android', nmea: 'MSL NMEA', gps: 'MSL GPS murni', raw: 'Elipsoid' };
-const GAP_MS = 30000;  // don't draw a line across a signal gap longer than this
+const GAP_MS = 30000;
+const POS_BIN_M = 50, POS_MAX_OFF_M = 50; // altitude-by-position chart  // don't draw a line across a signal gap longer than this
 let nextKey = 1;
 
 const spotKey = p => [p.ruas, p.km, p.patok, p.arah].map(s => String(s ?? '').trim().toLowerCase()).join('|');
@@ -132,7 +134,7 @@ function SourceMap({ kind, D, opt, fitKey, cfg, setCfg }) {
 
   const built = layers.map(l => {
     const ds = list.find(d => d.id === l.dsId);
-    return { ...l, ds, pts: buildLayer(l, ds), label: `#${ds.id} ${ds.device} · ${POS[l.pos]} · ${ALT_SHORT[l.alt]}` };
+    return { ...l, ds, pts: buildLayer(l, ds), label: `${ds.label} · ${POS[l.pos]} · ${ALT_SHORT[l.alt]}` };
   });
   const V = built.filter(l => l.visible && l.pts.length);
   const ref = V[0];
@@ -192,6 +194,23 @@ function SourceMap({ kind, D, opt, fitKey, cfg, setCfg }) {
     line: { color: l.color, width: 1.5 }, marker: { color: l.color, size: 10, line: { color: '#fff', width: 1 } } });
   const lay = (yt, extra) => isRec ? xyLayout('KM × 1000 + patok (m)', yt, extra) : timeLayout(yt, extra);
 
+  // Trajectories by place: every source projected onto the reference's route, median per bin, so sessions
+  // recorded at different times (MBZ vs Japek) still line up.
+  const pos = !isRec && ref ? (() => {
+    const proj = FA.projector(FA.routeLine(ref.pts), POS_MAX_OFF_M);
+    const S = V.map(l => ({ l, bins: FA.binProfile(l.pts.flatMap(q => { const r = q.alt != null && proj(q); return r ? [{ s: r.s, alt: q.alt }] : []; }), POS_BIN_M) }));
+    const base = new Map(S[0].bins.map(b => [b.bin, b.med]));
+    const posTr = (l, bins, key, name) => ({ ...gapped(bins, key), type: 'scatter', mode: 'lines', name, line: { color: l.color, width: 1.8 } });
+    return {
+      alt: S.map(({ l, bins }) => posTr(l, bins, 'med', l.label)),
+      diff: S.slice(1).map(({ l, bins }) => {
+        const d = bins.filter(b => base.has(b.bin)).map(b => ({ ...b, d: b.med - base.get(b.bin) }));
+        return posTr(l, d, 'd', `${l.label} · median Δ ${fmt(FA.median(d.map(x => x.d)))} m`);
+      }),
+    };
+  })() : null;
+  const posLay = yt => xyLayout(`Jarak sepanjang jalur referensi (km)`, yt);
+
   return <div className="map-wrap">
     <div className="controls inline">
       <span>Tampilan {isRec ? 'record' : 'jalur'}</span>
@@ -233,7 +252,13 @@ function SourceMap({ kind, D, opt, fitKey, cfg, setCfg }) {
           : <p className="note">Tambahkan sumber kedua (atau pakai preset) untuk membandingkan.</p>}
       </Card>
       <div className="grid">
-        <Card wide title={isRec ? 'Altitude semua sumber per KM/patok' : 'Altitude semua sumber'}><Plot data={V.map(l => tr(l, l.pts.filter(q => xOf(q) != null), q => q.alt))} layout={lay('Altitude (m)')} height={320} /></Card>
+        {pos && <>
+          <Card wide title="Altitude per posisi" note={`Tiap sumber diproyeksikan ke jalur referensi (maks ${POS_MAX_OFF_M} m dari jalur), median per ${POS_BIN_M} m. Sumbu X = jarak dari awal referensi, jadi rekaman di waktu berbeda (mis. MBZ vs Japek) tetap sejajar menurut tempat. Atur bin & jarak di tab Altitude per Posisi.`}>
+            <Plot data={pos.alt} layout={posLay('Altitude (m)')} height={340} /></Card>
+          {pos.diff.length > 0 && <Card wide title="Selisih altitude per posisi terhadap referensi" note="Median sumber − median referensi di bin yang sama.">
+            <Plot data={pos.diff} layout={{ ...posLay('Δ altitude (m)'), shapes: [hline(0)] }} height={300} /></Card>}
+        </>}
+        <Card wide title={isRec ? 'Altitude semua sumber per KM/patok' : 'Altitude semua sumber terhadap waktu'}><Plot data={V.map(l => tr(l, l.pts.filter(q => xOf(q) != null), q => q.alt))} layout={lay('Altitude (m)')} height={320} /></Card>
         <Card title="Selisih altitude terhadap referensi"><Plot data={C.filter(x => x.C.length).map(({ l, C }) => tr(l, C.filter(c => xOf(c) != null), c => c.dAlt))} layout={lay('Δ altitude (m)', { shapes: [hline(0)] })} /></Card>
         <Card title="Jarak horizontal terhadap referensi"><Plot data={C.filter(x => x.C.length).map(({ l, C }) => tr(l, C.filter(c => xOf(c) != null), c => c.dH))} layout={lay('Jarak (m)')} /></Card>
         <Card title="Bearing semua sumber"><Plot data={V.map(l => ({ ...tr(l, l.pts.filter(q => xOf(q) != null), q => q.bearing_deg), mode: 'markers', marker: { color: l.color, size: isRec ? 10 : 4 } }))} layout={lay('Bearing (°)', { yaxis: { range: [0, 360], dtick: 45, title: { text: 'Bearing (°)' } } })} /></Card>

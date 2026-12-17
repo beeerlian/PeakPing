@@ -79,6 +79,8 @@ test('groups, GPS-only positions, altitude along a route', () => {
   assert.strictEqual(FA.groupOf('mbz a - samsung SM-F956B.csv'), 'mbz a');
   assert.strictEqual(FA.groupOf('trajectory_1.csv', 'Trajectory/japek b/trajectory_1.csv'), 'japek b');
   assert.strictEqual(FA.groupOf('trajectory_1.csv'), 'Tanpa grup');
+  assert.strictEqual(FA.groupOf('traj_MBZA_samsung-SM-F956B.csv', 'arranged/trajectory/traj_MBZA_samsung-SM-F956B.csv'), 'MBZA');
+  assert.strictEqual(FA.groupOf('records_samsung-SM-X110.csv', 'arranged/records/records_samsung-SM-X110.csv'), 'records');
 
   // gps_age_s 0.2 → GPS-only fix is 200 ms older than the fused row; altitude 'gps' takes the GPS v_acc
   const g = FA.prepare(A, { ...opt, posSource: 'gps', altSource: 'gps' });
@@ -92,6 +94,11 @@ test('groups, GPS-only positions, altitude along a route', () => {
   const r = proj(pb.P[60]);
   assert.ok(Math.abs(r.s - 1200) < 0.5 && r.off < 0.01, JSON.stringify(r));
   assert.strictEqual(proj({ lat: -6.25 + 0.001, lon: 106.905 }), null); // ~110 m off the line
+  // signed offset: 10 m north of an eastbound line is left (+), 10 m south is right (−)
+  const mid = line[Math.floor(line.length / 2)], east = line.at(-1).lon > line[0].lon ? 1 : -1;
+  const n = proj({ lat: mid.lat + 10 / 110574, lon: mid.lon }), so = proj({ lat: mid.lat - 10 / 110574, lon: mid.lon });
+  assert.ok(Math.abs(n.so - 10 * east) < 1.5 && Math.abs(so.so + 10 * east) < 1.5, JSON.stringify([n, so]));
+  assert.strictEqual(FA.binProfile([{ s: 10, so: -4 }, { s: 20, so: -6 }], 100, 'so')[0].med, -5);
   const bins = P => FA.binProfile(P.map(p => ({ s: proj(p)?.s, alt: p.alt })).filter(x => x.s != null), 100);
   const a = bins(pa.P), b = bins(pb.P);
   assert.strictEqual(a.length, 24);

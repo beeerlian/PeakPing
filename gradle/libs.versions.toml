@@ -1,5 +1,5 @@
 [versions]
-agp = "9.1.1"
+agp = "8.13.0"
 kotlin = "2.2.10"
 coreKtx = "1.10.1"
 junit = "4.13.2"
@@ -12,7 +12,7 @@ lifecycleViewModelCompose = "2.8.7"
 accompanist = "0.36.0"
 coroutinesTest = "1.8.1"
 osmdroid = "6.1.20"
-playPublisher = "4.1.1"
+playPublisher = "3.13.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }

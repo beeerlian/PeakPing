@@ -10,7 +10,7 @@ PeakPing is an Android app that displays real-time GPS elevation and accuracy da
 - **UI**: Jetpack Compose + Material3
 - **Architecture**: MVVM (ViewModel + StateFlow)
 - **Location**: Android `LocationManager` (`GPS_PROVIDER`, GPS hardware only — no Play Services dependency)
-- **Build**: Gradle with Kotlin DSL (Gradle 9.3.1)
+- **Build**: Gradle with Kotlin DSL (Gradle 8.14.3, AGP 8.13.0)
 - **Min SDK**: 33 | **Compile SDK**: 36 | **Target SDK**: 36
 - **Current version**: 1.8.2 (versionCode 11)
 
@@ -32,9 +32,14 @@ PeakPing is an Android app that displays real-time GPS elevation and accuracy da
 | `app/src/main/java/nl/marcel/peakping/OverlayController.kt` | Shared start/stop/permission-request logic for the floating overlay, reused by Compose UI, the QS tile, and the shortcut |
 | `app/src/main/java/nl/marcel/peakping/OverlayTileService.kt` | Quick Settings tile to toggle the floating overlay without opening the app |
 | `app/src/main/java/nl/marcel/peakping/OverlayShortcutActivity.kt` | No-UI trampoline activity backing the "Overlay" app shortcut (long-press launcher icon) |
+| `app/src/main/java/nl/marcel/peakping/FieldLog.kt` | Field-measurement storage: CSV row format for trajectories and manual records (Locale.US numbers), file locations under `filesDir/fieldlog/`, `saveRecord()` |
+| `app/src/main/java/nl/marcel/peakping/FieldExport.kt` | Converts the field CSVs to GPX (track / waypoints, `ele` = MSL), GeoJSON (LineString + one Point per fix with every CSV column as properties) and a minimal hand-written XLSX (no dependency; numbers numeric, frozen header) for Excel in comma-decimal locales |
+| `app/src/main/java/nl/marcel/peakping/TrajectoryService.kt` | `TrajectoryRecorder` (writes every fused fix to the session CSV, flushed per row) and the location foreground service that keeps it running with the screen off |
+| `app/src/main/java/nl/marcel/peakping/FieldScreens.kt` | Manual record dialog (ruas/KM/patok/arah, last values prefilled), data list (view / share / export / delete), read-only table view |
 | `app/src/main/java/nl/marcel/peakping/ShareUtils.kt` | Renders and shares elevation snapshots as images |
 | `app/src/main/java/nl/marcel/peakping/Formatters.kt` | Number/coordinate formatting helpers |
 | `app/src/main/java/nl/marcel/peakping/Theme.kt`, `ui/theme/*.kt` | Compose theming (Dark / Light / System modes) |
+| `tools/field-analyzer/` | Local Vite + React web app (`npm install && npm run dev`) to chart and compare field CSVs from several devices: altitude, location, heading, per-patok records. `src/analysis.js` = parsing/analysis (no DOM, `npm test`), `src/MapTab.jsx` = map tab (trajectory/manual sub-tabs, display modes, multi-source comparison, Leaflet), `src/PosTab.jsx` = altitude by position along a reference route, `src/tabs.jsx` = other tabs (Plotly). Must follow CSV column changes in `FieldLog` |
 | `app/build.gradle.kts` | Dependencies and SDK config |
 | `app/src/main/AndroidManifest.xml` | Permissions, activity/service declarations |
 | `app/src/main/play/release-notes/en-US/default.txt` | Play Store "What's new" text uploaded with each release (max 500 chars) |
@@ -53,7 +58,7 @@ PeakPing is an Android app that displays real-time GPS elevation and accuracy da
 
 Debug builds use `applicationIdSuffix = ".dev"` (package `nl.marcel.peakping.dev`, label "PeakPing Dev", version `x.y-dev`) so they install side-by-side with the Play Store version, which is signed with Google's Play App Signing key and can't be replaced by a locally signed APK. Debug-only overrides live in `app/src/debug/res/` (app name, tile/shortcut labels, and a copy of `xml/shortcuts.xml` whose `targetPackage` must stay in sync with the main one).
 
-Google Play uploads use Gradle Play Publisher (`com.github.triplet.play`, 4.x for AGP 9), configured in the `play {}` block of `app/build.gradle.kts`. It uploads to the **internal** track; promote to production from Play Console. Credentials are a Play Console service-account JSON key, found via `playServiceAccountFile=` in the gitignored `keystore.properties` or the `ANDROID_PUBLISHER_CREDENTIALS` env var (for CI) — never commit the key. Before publishing: bump `versionCode`/`versionName` and update the release-notes file. Only the `*Release*` publish tasks apply; the debug variant (`.dev`) doesn't exist on Play. `playConfigs {}` isn't usable here (it needs the legacy `android {}` DSL type).
+Google Play uploads use Gradle Play Publisher (`com.github.triplet.play`, 3.13.x — 4.x needs AGP 9), configured in the `play {}` block of `app/build.gradle.kts`. It uploads to the **internal** track; promote to production from Play Console. Credentials are a Play Console service-account JSON key, found via `playServiceAccountFile=` in the gitignored `keystore.properties` or the `ANDROID_PUBLISHER_CREDENTIALS` env var (for CI) — never commit the key. Before publishing: bump `versionCode`/`versionName` and update the release-notes file. Only the `*Release*` publish tasks apply; the debug variant (`.dev`) doesn't exist on Play. `playConfigs {}` isn't usable here (it needs the legacy `android {}` DSL type).
 
 ### F-Droid
 
@@ -77,6 +82,7 @@ Release steps: bump `versionCode`/`versionName` → rename `[Unreleased]` in `CH
 - `LocationRepository` is the single source of truth for live data: it holds `GpsState` as a `StateFlow`, collected by the Compose UI (via `ElevationViewModel`) and by `FloatingWindowService`, so both always show the same value. Sensors are reference-counted via `acquire()`/`release()` — they run while the main screen is resumed **or** the overlay is active, and stop when neither needs them
 - Location permissions (`ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`) are handled at runtime using the Accompanist permissions library
 - Raw GPS altitude is WGS84 ellipsoidal; on Android 14+ (`UPSIDE_DOWN_CAKE`) native `Location.mslAltitudeMeters` is used when available, otherwise `GeoidModel` (EGM96, `egm96_1deg.bin`) converts ellipsoidal altitude to mean-sea-level height
+- **Method 2 (Travoy comparison):** `LocationRepository` also listens to `LocationManager.FUSED_PROVIDER` at `QUALITY_HIGH_ACCURACY` and the update interval, like Travoy (platform API, no Play Services dependency) and keeps its raw `Location.altitude` (WGS84 ellipsoid, "unknown" when missing or exactly 0, as Travoy does) plus an EGM96-converted MSL value in `GpsState.fused*`. The main screen shows it in a "Method 2 · Travoy" section under the "Method 1 · PeakPing" details. It does not feed the elevation ring, overlay or saved pins
 - A barometer (`Sensor.TYPE_PRESSURE`) is calibrated against each GPS-derived MSL altitude fix and used to interpolate altitude between fixes
 - `GnssStatus.Callback` tracks live satellite count (used-in-fix vs. total)
 - The Android system `Geocoder` performs reverse geocoding to show locality/country names, throttled to at most one lookup per 30 s (`GEOCODE_INTERVAL_MS`); results are posted to the main thread. No fallback is used — on devices without a geocoder backend (e.g. de-Googled ROMs) the place name simply stays blank
@@ -84,6 +90,8 @@ Release steps: bump `versionCode`/`versionName` → rename `[Unreleased]` in `CH
 - The overlay can also be toggled without opening the app via a Quick Settings tile (`OverlayTileService`) or a static app shortcut (`OverlayShortcutActivity`, declared in `res/xml/shortcuts.xml`); both route start/stop/permission-request logic through `OverlayController` so there's one source of truth
 - `FloatingWindowService` is `foregroundServiceType="location"`, which Android only allows starting from a foreground/Activity caller — `OverlayTileService.onClick()` cannot start it directly and must launch `OverlayShortcutActivity` (via `startActivityAndCollapse`) to do so; stopping has no such restriction and is called directly from the tile
 - Saved locations export/import uses a `FileProvider` (`app/src/main/res/xml/file_paths.xml`) to share/read `peakping_locations.json`
+- **Main screen (operator use):** only the Method 2 (Travoy) panel is shown; Method 1 still runs (overlay). The bottom bar is Mulai/Stop (trajectory), Catat (manual record) and Data. The saved-pins list, map and share-image screens still exist in code but are no longer reachable from the main screen
+- **Field data:** `TrajectoryService` (foreground, `location`) holds `LocationRepository` and sets `LocationRepository.onFusedFix`, so every fused fix is appended to `filesDir/fieldlog/trajectory_<yyyyMMdd_HHmmss>.csv`. Manual records go to `filesDir/fieldlog/records.csv` with the latest fused fix (`lastFusedLocation`) and the running trajectory's file name. Both are shared through the existing `FileProvider` (`files-path` `fieldlog/`) and exported with SAF `CreateDocument`, each as CSV, GPX, GeoJSON or XLSX (converted into `cacheDir/share/` for sharing). Besides the fused fix, each row carries `LocationRepository.lastGnss` (unthrottled `GnssStatus` breakdown, counted per satellite not per signal), `lastNmea` (GSA DOPs / GGA, parsed by `FieldLog.parseNmea` from `addNmeaListener`) and `lastGpsLocation` (GPS_PROVIDER). New CSV columns are only ever appended at the end of `FIX_COLUMNS`, and every column change must be reflected in `docs/field-data-glossary.md`
 - Settings support Metric/Imperial units, Dark/Light/System theme, and a bottom-bar icon-label toggle, all persisted via `SharedPreferences`
 
 ## Changelog
@@ -104,4 +112,5 @@ This file must stay accurate as the codebase evolves. Whenever a change adds/rem
 <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
+<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 ```

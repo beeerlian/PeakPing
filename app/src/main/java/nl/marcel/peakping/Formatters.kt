@@ -24,3 +24,10 @@ internal fun formatAccuracy(m: Float, unitSystem: UnitSystem): String =
 internal fun formatPressure(hpa: Float, unitSystem: UnitSystem): String =
     if (unitSystem == UnitSystem.METRIC) "${"%.1f".format(hpa)} hPa"
     else "${"%.2f".format(hpa * 0.02953f)} inHg"
+
+/** Altitude with one decimal, for comparing the two altitude methods side by side. */
+internal fun formatAltitude(m: Double, unitSystem: UnitSystem): String {
+    val v = if (unitSystem == UnitSystem.METRIC) m else m * 3.28084
+    val unit = if (unitSystem == UnitSystem.METRIC) "m" else "ft"
+    return "${"%.1f".format(v)} $unit"
+}

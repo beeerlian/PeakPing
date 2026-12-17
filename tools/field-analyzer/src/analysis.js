@@ -292,7 +292,7 @@ function recordGroups(items) {
 
 /** Group of a file: "mbz a - samsung SM-F956B.csv" → "mbz a", else its folder ("…/mbz a/x.csv"), else "Tanpa grup". */
 function groupOf(name, relPath = '') {
-  const m = String(name).match(/^(.+?)\s+-\s+/);
+  const m = String(name).match(/^(.+?)\s+-\s+/) || String(name).match(/^traj_([^_]+)_/i); // "mbz a - x.csv" / "traj_MBZA_x.csv"
   return m ? m[1].trim() : relPath.split('/').slice(0, -1).pop() || 'Tanpa grup';
 }
 
@@ -340,17 +340,18 @@ function projector(line, maxOffM = 50) {
     for (let i = ci - 1; i <= ci + 1; i++) for (let j = cj - 1; j <= cj + 1; j++) for (const k of grid.get(i + ',' + j) || []) {
       const [ax, ay] = pts[k], [bx, by] = pts[k + 1], dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
       const f = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
-      const off = Math.hypot(x - ax - f * dx, y - ay - f * dy);
-      if (!best || off < best.off) best = { s: line[k].s + f * (line[k + 1].s - line[k].s), off };
+      const ex = x - ax - f * dx, ey = y - ay - f * dy, off = Math.hypot(ex, ey);
+      // so = signed offset, + = left of the reference's direction of travel
+      if (!best || off < best.off) best = { s: line[k].s + f * (line[k + 1].s - line[k].s), off, so: Math.sign(dx * ey - dy * ex) * off };
     }
     return best && best.off <= maxOffM ? best : null;
   };
 }
 
-/** Median / quartiles of alt per binM metres of s, sorted by s. */
-function binProfile(items, binM) {
+/** Median / quartiles of it[key] (default alt) per binM metres of s, sorted by s. */
+function binProfile(items, binM, key = 'alt') {
   const by = new Map();
-  for (const it of items) if (it.alt != null) { const b = Math.floor(it.s / binM); if (!by.has(b)) by.set(b, []); by.get(b).push(it.alt); }
+  for (const it of items) if (it[key] != null) { const b = Math.floor(it.s / binM); if (!by.has(b)) by.set(b, []); by.get(b).push(it[key]); }
   return [...by].sort((a, b) => a[0] - b[0])
     .map(([bin, A]) => ({ bin, s: (bin + 0.5) * binM, n: A.length, med: median(A), p25: quantile(A, 0.25), p75: quantile(A, 0.75) }));
 }

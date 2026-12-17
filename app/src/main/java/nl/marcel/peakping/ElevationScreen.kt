@@ -1,22 +1,37 @@
 package nl.marcel.peakping
 
 import android.Manifest
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material.icons.filled.Landscape
+import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.GpsFixed
+import androidx.compose.material.icons.filled.Height
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.SatelliteAlt
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.AddLocationAlt
+import androidx.compose.material.icons.filled.Folder
+import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.produceState
 import android.content.res.Configuration
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -24,26 +39,12 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkAdd
-import androidx.compose.material.icons.filled.Map
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import android.app.Activity
 import androidx.compose.runtime.DisposableEffect
@@ -52,6 +53,7 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowInsetsControllerCompat
@@ -61,10 +63,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -76,200 +74,16 @@ import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.platform.LocalContext
 import android.provider.Settings
 import androidx.compose.runtime.rememberUpdatedState
 
-private const val MAX_LABEL_LENGTH = 40
 
 // ── Sub-composables ───────────────────────────────────────────────────────────
 
-@Composable
-private fun ElevationRing(gpsState: GpsState, acquiringAlpha: Float, colors: AppColors, unitSystem: UnitSystem) {
-    if (gpsState.locked) {
-        val unit    = if (unitSystem == UnitSystem.METRIC) "m" else "ft"
-        val primary = if (unitSystem == UnitSystem.METRIC) elevationM(gpsState.elevation)
-                      else elevationFt(gpsState.elevation)
-        val label   = "$primary $unit"
-
-        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val targetWidth = maxWidth * 0.75f
-            var fontSize by remember { mutableStateOf(180.sp) }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    text = "ELEVATION",
-                    fontSize = 9.sp,
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.dimAccent
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = label,
-                    fontSize = fontSize,
-                    fontFamily = FontFamily.SansSerif,
-                    fontWeight = FontWeight.Light,
-                    color = colors.text,
-                    textAlign = TextAlign.Center,
-                    softWrap = false,
-                    modifier = Modifier.width(targetWidth),
-                    onTextLayout = { result ->
-                        if (result.didOverflowWidth) fontSize = (fontSize.value * 0.875f).sp
-                    }
-                )
-            }
-        }
-        return
-    }
-
-    val pulseTransition = rememberInfiniteTransition(label = "ringPulse")
-    val cycle = 2400
-    val dim = 0.12f
-    val ringAlpha1 by pulseTransition.animateFloat(
-        initialValue = dim, targetValue = dim,
-        animationSpec = infiniteRepeatable(keyframes {
-            durationMillis = cycle
-            dim   at 0
-            1.00f at 400
-            dim   at 800
-            dim   at cycle
-        }), label = "ra1"
-    )
-    val ringAlpha2 by pulseTransition.animateFloat(
-        initialValue = dim, targetValue = dim,
-        animationSpec = infiniteRepeatable(keyframes {
-            durationMillis = cycle
-            dim   at 0
-            dim   at 800
-            0.70f at 1200
-            dim   at 1600
-            dim   at cycle
-        }), label = "ra2"
-    )
-    val ringAlpha3 by pulseTransition.animateFloat(
-        initialValue = dim, targetValue = dim,
-        animationSpec = infiniteRepeatable(keyframes {
-            durationMillis = cycle
-            dim   at 0
-            dim   at 1600
-            0.45f at 2000
-            dim   at cycle
-        }), label = "ra3"
-    )
-
-    Box(
-        modifier = Modifier.size(200.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val maxR = size.minDimension / 2f
-
-            drawCircle(
-                color = AccentGreen,
-                radius = maxR,
-                center = center,
-                style = Stroke(width = 2.dp.toPx()),
-                alpha = ringAlpha1
-            )
-            drawCircle(
-                color = AccentGreen,
-                radius = maxR * 0.82f,
-                center = center,
-                style = Stroke(width = 1.dp.toPx()),
-                alpha = ringAlpha2
-            )
-            drawCircle(
-                color = AccentGreen,
-                radius = maxR * 0.65f,
-                center = center,
-                style = Stroke(width = 1.dp.toPx()),
-                alpha = ringAlpha3
-            )
-        }
-
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
-        ) {
-            Text(
-                text = "ELEVATION",
-                fontSize = 9.sp,
-                fontFamily = FontFamily.SansSerif,
-                fontWeight = FontWeight.Bold,
-                color = colors.dimAccent
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = "ACQUIRING…",
-                fontSize = 13.sp,
-                fontFamily = FontFamily.Monospace,
-                color = AccentGreen,
-                letterSpacing = 2.sp,
-                modifier = Modifier.alpha(acquiringAlpha)
-            )
-        }
-    }
-}
-
-@Composable
-private fun CoordRow(label: String, value: String, colors: AppColors, compact: Boolean = false) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = if (compact) 3.dp else 7.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = label,
-            fontFamily = FontFamily.SansSerif,
-            fontWeight = FontWeight.Bold,
-            fontSize = 11.sp,
-            color = colors.dimAccent
-        )
-        Text(
-            text = value,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 13.sp,
-            color = colors.text
-        )
-    }
-}
-
-@Composable
-private fun BottomBarButton(
-    label: String,
-    showLabel: Boolean,
-    colors: AppColors,
-    content: @Composable () -> Unit,
-) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        content()
-        if (showLabel) {
-            Text(
-                text = label,
-                fontSize = 10.sp,
-                fontFamily = FontFamily.SansSerif,
-                color = colors.dimText,
-            )
-        }
-    }
-}
 
 @Composable
 private fun TopBar(
@@ -282,13 +96,13 @@ private fun TopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 20.dp, end = 8.dp, top = 2.dp, bottom = 8.dp),
+            .padding(start = 16.dp, end = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "PeakPing",
-                fontSize = 22.sp,
+                fontSize = 18.sp,
                 fontFamily = FontFamily.SansSerif,
                 fontWeight = FontWeight.Bold,
                 color = colors.text
@@ -296,7 +110,7 @@ private fun TopBar(
             if (gpsState.locationName.isNotEmpty()) {
                 Text(
                     text = gpsState.locationName,
-                    fontSize = 12.sp,
+                    fontSize = 10.sp,
                     fontFamily = FontFamily.SansSerif,
                     color = colors.dimText
                 )
@@ -310,126 +124,179 @@ private fun TopBar(
                     ThemeMode.LIGHT  -> Icons.Default.LightMode
                 },
                 contentDescription = "Cycle theme",
-                tint = colors.dimText
+                tint = colors.dimText,
+                modifier = Modifier.size(20.dp)
             )
         }
         IconButton(onClick = onSettingsClick) {
             Icon(
                 imageVector = Icons.Default.Settings,
                 contentDescription = "Settings",
-                tint = colors.dimText
+                tint = colors.dimText,
+                modifier = Modifier.size(20.dp)
             )
         }
     }
 }
 
+
+/** One live value with its icon; rows share the panel height evenly. */
 @Composable
-private fun DetailSection(gpsState: GpsState, unitSystem: UnitSystem, colors: AppColors, compact: Boolean = false) {
-    Text(
-        text = "Details",
-        fontSize = 16.sp,
-        fontFamily = FontFamily.SansSerif,
-        fontWeight = FontWeight.Bold,
-        color = colors.text,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 24.dp, top = if (compact) 4.dp else 12.dp, bottom = if (compact) 2.dp else 4.dp)
-    )
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 20.dp),
-        color = AccentGreen.copy(alpha = 0.18f)
-    )
-    CoordRow(label = "LATITUDE",            value = if (gpsState.locked) formatLat(gpsState.lat) else "---", colors = colors, compact = compact)
-    CoordRow(label = "LONGITUDE",           value = if (gpsState.locked) formatLon(gpsState.lon) else "---", colors = colors, compact = compact)
-    CoordRow(label = "HORIZONTAL ACCURACY", value = if (gpsState.locked) formatAccuracy(gpsState.accuracyM, unitSystem) else "---", colors = colors, compact = compact)
-    CoordRow(
-        label = "VERTICAL ACCURACY",
-        value = if (gpsState.locked && gpsState.verticalAccuracyM > 0f) formatAccuracy(gpsState.verticalAccuracyM, unitSystem) else "---",
-        colors = colors,
-        compact = compact
-    )
-    CoordRow(label = "SATELLITES", value = if (gpsState.satellites > 0) gpsState.satellites.toString() else "---", colors = colors, compact = compact)
-    if (gpsState.pressureHpa > 0f) {
-        CoordRow(label = "PRESSURE", value = formatPressure(gpsState.pressureHpa, unitSystem), colors = colors, compact = compact)
-    }
-}
-
-@Composable
-private fun BottomActionSection(
-    gpsState: GpsState,
-    showLabels: Boolean,
-    isSharing: Boolean,
-    colors: AppColors,
-    onSavedClick: () -> Unit,
-    onMapClick: () -> Unit,
-    onShareClick: () -> Unit,
-) {
-    HorizontalDivider(
-        modifier = Modifier.padding(horizontal = 20.dp),
-        color = AccentGreen.copy(alpha = 0.18f)
-    )
-
-    if (!gpsState.locked) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            CircularProgressIndicator(modifier = Modifier.size(12.dp), color = AccentGreen, strokeWidth = 1.5.dp)
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = "Acquiring GPS fix — map, share and save unavailable",
-                fontSize = 11.sp,
-                fontFamily = FontFamily.SansSerif,
-                color = colors.dimText,
-                textAlign = TextAlign.Center
-            )
-        }
-    }
-
+private fun InfoRow(icon: ImageVector, label: String, value: String, colors: AppColors) {
     Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        BottomBarButton(label = "Saved", showLabel = showLabels, colors = colors) {
-            IconButton(onClick = onSavedClick) {
-                Icon(imageVector = Icons.Default.Bookmark, contentDescription = "Saved locations", tint = colors.dimText)
-            }
-        }
-        BottomBarButton(label = "Map", showLabel = showLabels, colors = colors) {
-            IconButton(onClick = { if (gpsState.locked) onMapClick() }, enabled = gpsState.locked) {
-                Icon(
-                    imageVector = Icons.Default.Map,
-                    contentDescription = "Map",
-                    tint = if (gpsState.locked) colors.dimText else colors.dimText.copy(alpha = 0.3f)
+        Icon(icon, contentDescription = null, tint = colors.dimAccent, modifier = Modifier.size(22.dp))
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.dimText,
+            modifier = Modifier.weight(1f).padding(start = 12.dp)
+        )
+        Text(text = value, fontSize = 18.sp, fontFamily = FontFamily.Monospace, color = colors.text)
+    }
+}
+
+/** The Travoy-method altitude (FUSED_PROVIDER, raw Location.altitude) and the fix behind it. */
+@Composable
+private fun AltitudePanel(
+    gpsState: GpsState,
+    unitSystem: UnitSystem,
+    acquiringAlpha: Float,
+    colors: AppColors,
+    modifier: Modifier,
+    compact: Boolean,  // landscape: value block and rows side by side
+) {
+    val raw = gpsState.fusedAltitude
+    val msl = gpsState.fusedMslAltitude
+    val hasFix = gpsState.fusedAccuracyM > 0f
+    fun orDash(ok: Boolean, v: () -> String) = if (ok) v() else "---"
+
+    val headline: @Composable () -> Unit = {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                "ALTITUDE RAW · WGS84 ELLIPSOID",
+                fontSize = 12.sp, fontWeight = FontWeight.Bold, color = colors.dimAccent
+            )
+            Text(
+                text = raw?.let { formatAltitude(it, unitSystem) } ?: "ACQUIRING…",
+                fontSize = if (raw == null) 22.sp else if (compact) 48.sp else 64.sp,
+                fontFamily = if (raw != null) FontFamily.SansSerif else FontFamily.Monospace,
+                fontWeight = FontWeight.Light,
+                color = if (raw != null) colors.text else AccentGreen,
+                maxLines = 1,
+                modifier = Modifier.alpha(if (raw != null) 1f else acquiringAlpha)
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.Landscape, contentDescription = null, tint = AccentGreen, modifier = Modifier.size(22.dp))
+                Text(
+                    text = "  MSL (EGM96)  " + (msl?.let { formatAltitude(it, unitSystem) } ?: "---"),
+                    fontSize = 20.sp, fontFamily = FontFamily.Monospace, color = AccentGreen
                 )
             }
         }
-        BottomBarButton(label = "Share", showLabel = showLabels, colors = colors) {
-            Box(contentAlignment = Alignment.Center) {
-                IconButton(
-                    onClick = { if (gpsState.locked && !isSharing) onShareClick() },
-                    enabled = gpsState.locked && !isSharing
-                ) {
-                    if (isSharing) {
-                        CircularProgressIndicator(modifier = Modifier.size(20.dp), color = AccentGreen, strokeWidth = 2.dp)
-                    } else {
-                        Icon(
-                            imageVector = Icons.Default.Share,
-                            contentDescription = "Share location",
-                            tint = if (gpsState.locked) colors.dimText else colors.dimText.copy(alpha = 0.3f)
-                        )
-                    }
-                }
+    }
+    val rows: @Composable () -> Unit = {
+        InfoRow(Icons.Default.Place, "Latitude", orDash(hasFix) { formatLat(gpsState.fusedLat) }, colors)
+        InfoRow(Icons.Default.Place, "Longitude", orDash(hasFix) { formatLon(gpsState.fusedLon) }, colors)
+        InfoRow(Icons.Default.GpsFixed, "Akurasi horizontal", orDash(hasFix) { formatAccuracy(gpsState.fusedAccuracyM, unitSystem) }, colors)
+        InfoRow(Icons.Default.Height, "Akurasi vertikal", orDash(gpsState.fusedVerticalAccuracyM > 0f) { formatAccuracy(gpsState.fusedVerticalAccuracyM, unitSystem) }, colors)
+        InfoRow(Icons.Default.Speed, "Kecepatan", gpsState.fusedSpeedKmh?.let { "%.0f km/j".format(it) } ?: "---", colors)
+        InfoRow(Icons.Default.SatelliteAlt, "Satelit (dipakai)", orDash(gpsState.satellites > 0) { gpsState.satellites.toString() }, colors)
+    }
+
+    Column(modifier = modifier.padding(vertical = 6.dp)) {
+        Text(
+            "Altitude GPS · metode Travoy",
+            fontSize = 16.sp, fontWeight = FontWeight.Bold, color = colors.text,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        Text(
+            "FUSED_PROVIDER · HIGH_ACCURACY · altitude mentah",
+            fontSize = 11.sp, color = colors.dimText,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        if (compact) {
+            Row(modifier = Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                Box(modifier = Modifier.weight(1f)) { headline() }
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                    verticalArrangement = Arrangement.SpaceEvenly
+                ) { rows() }
             }
+        } else {
+            Spacer(Modifier.height(8.dp))
+            headline()
+            HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), color = AccentGreen.copy(alpha = 0.18f))
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.SpaceEvenly) { rows() }
         }
     }
 }
+
+/** Operator actions: start/stop the trajectory, record a point, open the data list. */
+@Composable
+private fun FieldActionBar(
+    recording: RecordingStatus?,
+    now: Long,
+    hasFix: Boolean,
+    colors: AppColors,
+    onStartStop: () -> Unit,
+    onRecord: () -> Unit,
+    onData: () -> Unit,
+) {
+    HorizontalDivider(modifier = Modifier.padding(horizontal = 12.dp), color = AccentGreen.copy(alpha = 0.18f))
+    if (recording != null) {
+        val s = ((now - recording.startMs) / 1000).coerceAtLeast(0)
+        Text(
+            text = "● REC  %d:%02d:%02d  ·  %d titik".format(s / 3600, s / 60 % 60, s % 60, recording.points),
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            color = RecRed,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+        )
+    } else if (!hasFix) {
+        Text(
+            text = "Menunggu fix GPS…",
+            fontSize = 13.sp,
+            color = colors.dimText,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+        )
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Button(
+            onClick = onStartStop,
+            colors = ButtonDefaults.buttonColors(containerColor = if (recording != null) RecRed else AccentGreen, contentColor = Color.Black),
+            modifier = Modifier.weight(1f).height(56.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp)
+        ) {
+            Icon(if (recording != null) Icons.Default.Stop else Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(if (recording != null) "Stop" else "Mulai", fontSize = 17.sp, maxLines = 1, softWrap = false)
+        }
+        OutlinedButton(onClick = onRecord, modifier = Modifier.weight(1f).height(56.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Icon(Icons.Default.AddLocationAlt, contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.text)
+            Spacer(Modifier.width(6.dp))
+            Text("Catat", fontSize = 17.sp, color = colors.text, maxLines = 1, softWrap = false)
+        }
+        OutlinedButton(onClick = onData, modifier = Modifier.weight(1f).height(56.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp)) {
+            Icon(Icons.Default.Folder, contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.text)
+            Spacer(Modifier.width(6.dp))
+            Text("Data", fontSize = 17.sp, color = colors.text, maxLines = 1, softWrap = false)
+        }
+    }
+}
+
+private val RecRed = Color(0xFFE57373)
 
 // ── Main screen ───────────────────────────────────────────────────────────────
 
@@ -458,17 +325,12 @@ fun ElevationScreen(viewModel: ElevationViewModel) {
         }
     }
 
-    val savedPins by viewModel.savedPins.collectAsState()
     val showLabels by viewModel.showLabels.collectAsState()
     val updateInterval by viewModel.updateInterval.collectAsState()
+    val recording by TrajectoryRecorder.status.collectAsState()
     var showSettings by remember { mutableStateOf(false) }
-    var showSaved    by remember { mutableStateOf(false) }
-    var showMap      by remember { mutableStateOf(false) }
-    var savedConfirmation by remember { mutableStateOf(false) }
-    var isSharing by remember { mutableStateOf(false) }
-    var showSaveDialog by remember { mutableStateOf(false) }
-    var saveLabel by remember { mutableStateOf("") }
-    val scope = rememberCoroutineScope()
+    var showData     by remember { mutableStateOf(false) }
+    var showRecord   by remember { mutableStateOf(false) }
     val context = LocalContext.current
     val isLandscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
 
@@ -511,14 +373,6 @@ fun ElevationScreen(viewModel: ElevationViewModel) {
         }
     }
 
-    LaunchedEffect(Unit) {
-        viewModel.saveEvent.collect {
-            savedConfirmation = true
-            kotlinx.coroutines.delay(2000)
-            savedConfirmation = false
-        }
-    }
-
     if (showSettings) {
         SettingsScreen(
             themeMode = themeMode,
@@ -538,30 +392,8 @@ fun ElevationScreen(viewModel: ElevationViewModel) {
         return
     }
 
-    if (showSaved) {
-        SavedLocationsScreen(
-            pins = savedPins,
-            gpsState = gpsState,
-            unitSystem = unitSystem,
-            colors = colors,
-            onSaveWithName = { viewModel.saveCurrentLocation(it) },
-            onRename = { id, name -> viewModel.renamePin(id, name) },
-            onDelete = { viewModel.deletePin(it) },
-            onExport = { exportPins(context, savedPins) },
-            onImport = { viewModel.importPins(it) },
-            onBack = { showSaved = false }
-        )
-        return
-    }
-
-    if (showMap) {
-        MapScreen(
-            gpsState = gpsState,
-            savedPins = savedPins,
-            unitSystem = unitSystem,
-            colors = colors,
-            onBack = { showMap = false }
-        )
+    if (showData) {
+        DataScreen(colors = colors, onBack = { showData = false })
         return
     }
 
@@ -604,169 +436,48 @@ fun ElevationScreen(viewModel: ElevationViewModel) {
             ThemeMode.LIGHT  -> ThemeMode.SYSTEM
         })
     }
-    val onShareClick: () -> Unit = {
-        isSharing = true
-        scope.launch {
-            shareLocation(context, gpsState, isDark, unitSystem)
-            isSharing = false
+    // Without it the recording notification (and its Stop button) stays hidden.
+    val notifications = rememberPermissionState(Manifest.permission.POST_NOTIFICATIONS)
+    val onStartStop: () -> Unit = {
+        if (recording != null) {
+            TrajectoryService.stop(context)
+        } else {
+            if (!notifications.status.isGranted) notifications.launchPermissionRequest()
+            TrajectoryService.start(context)
         }
     }
-    val onSaveClick: () -> Unit = {
-        saveLabel = gpsState.locationName
-        showSaveDialog = true
+    // Ticks the REC timer.
+    val now by produceState(System.currentTimeMillis(), recording != null) {
+        while (recording != null) {
+            value = System.currentTimeMillis()
+            kotlinx.coroutines.delay(1000)
+        }
     }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(colors.bg)
+            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
-        // ── Floating save FAB — only shown once GPS is locked ─────────────────
-        if (gpsState.locked) {
-            FloatingActionButton(
-                onClick = onSaveClick,
-                modifier = Modifier
-                    .align(if (isLandscape) Alignment.BottomStart else Alignment.BottomEnd)
-                    .navigationBarsPadding()
-                    .padding(
-                        start = if (isLandscape) 16.dp else 0.dp,
-                        end = if (isLandscape) 0.dp else 16.dp,
-                        bottom = if (isLandscape) 16.dp else 96.dp
-                    ),
-                containerColor = AccentGreen,
-                contentColor = Color.Black,
-                elevation = FloatingActionButtonDefaults.elevation(
-                    defaultElevation = 2.dp,
-                    pressedElevation = 4.dp,
-                    focusedElevation = 2.dp,
-                    hoveredElevation = 2.dp
-                )
-            ) {
-                Icon(imageVector = Icons.Default.BookmarkAdd, contentDescription = "Save location")
-            }
-        }
+        TopBar(gpsState, themeMode, colors, onThemeCycle, { showSettings = true })
 
-        if (isLandscape) {
-            // ── Landscape: ring left, details+actions right ───────────────────
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding()
-            ) {
-                TopBar(gpsState, themeMode, colors, onThemeCycle, { showSettings = true })
+        // Method 1 (GPS_PROVIDER + barometer) is hidden: field checks use the Travoy method.
+        AltitudePanel(gpsState, unitSystem, acquiringAlpha, colors, Modifier.weight(1f).fillMaxWidth(), compact = isLandscape)
 
-                Row(modifier = Modifier.weight(1f)) {
-                    // Left: elevation ring
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        ElevationRing(gpsState = gpsState, acquiringAlpha = acquiringAlpha, colors = colors, unitSystem = unitSystem)
-                    }
-
-                    VerticalDivider(color = AccentGreen.copy(alpha = 0.18f))
-
-                    // Right: scrollable details + bottom actions
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                    ) {
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .verticalScroll(rememberScrollState())
-                        ) {
-                            DetailSection(gpsState = gpsState, unitSystem = unitSystem, colors = colors, compact = true)
-                        }
-                        BottomActionSection(
-                            gpsState = gpsState,
-                            showLabels = showLabels,
-                            isSharing = isSharing,
-                            colors = colors,
-                            onSavedClick = { showSaved = true },
-                            onMapClick = { showMap = true },
-                            onShareClick = onShareClick
-                        )
-                    }
-                }
-            }
-        } else {
-            // ── Portrait: stacked layout ──────────────────────────────────────
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .navigationBarsPadding(),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                TopBar(gpsState, themeMode, colors, onThemeCycle, { showSettings = true })
-
-                Spacer(modifier = Modifier.height(12.dp))
-                ElevationRing(gpsState = gpsState, acquiringAlpha = acquiringAlpha, colors = colors, unitSystem = unitSystem)
-                Spacer(modifier = Modifier.height(20.dp))
-
-                DetailSection(gpsState = gpsState, unitSystem = unitSystem, colors = colors)
-
-                Spacer(modifier = Modifier.weight(1f))
-
-                BottomActionSection(
-                    gpsState = gpsState,
-                    showLabels = showLabels,
-                    isSharing = isSharing,
-                    colors = colors,
-                    onSavedClick = { showSaved = true },
-                    onMapClick = { showMap = true },
-                    onShareClick = onShareClick
-                )
-            }
-        }
+        FieldActionBar(
+            recording = recording,
+            now = now,
+            hasFix = gpsState.fusedAccuracyM > 0f,
+            colors = colors,
+            onStartStop = onStartStop,
+            onRecord = { showRecord = true },
+            onData = { showData = true }
+        )
     }
 
-    // ── Save location dialog ──────────────────────────────────────────────────
-    if (showSaveDialog) {
-        AlertDialog(
-            onDismissRequest = {
-                showSaveDialog = false
-                saveLabel = ""
-            },
-            title = { Text("Save location") },
-            text = {
-                OutlinedTextField(
-                    value = saveLabel,
-                    onValueChange = { if (it.length <= MAX_LABEL_LENGTH) saveLabel = it },
-                    label = { Text("Name") },
-                    singleLine = true,
-                    supportingText = {
-                        Text(
-                            text = "${saveLabel.length} / $MAX_LABEL_LENGTH",
-                            color = if (saveLabel.length >= MAX_LABEL_LENGTH)
-                                MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    viewModel.saveCurrentLocation(saveLabel)
-                    showSaveDialog = false
-                    saveLabel = ""
-                }) {
-                    Text("Save")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    showSaveDialog = false
-                    saveLabel = ""
-                }) {
-                    Text("Cancel")
-                }
-            }
-        )
+    if (showRecord) {
+        RecordDialog(gpsState = gpsState, unitSystem = unitSystem, onDismiss = { showRecord = false })
     }
 }
